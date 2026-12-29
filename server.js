@@ -8,7 +8,7 @@ const SECRET = process.env.JWT_SECRET || 'change-me';
 let users = {};
 try { users = JSON.parse(fs.readFileSync(__dirname + '/users.json', 'utf8')); } catch (e) {}
 const save = () => { try { fs.writeFileSync('/tmp/users.json', JSON.stringify(users, null, 2)); } catch (e) {} };
-const otps = {};
+const otps = {}; const pending = {};
 const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
 const sign = u => { const h = b64({ alg: 'HS256' }), p = b64({ sub: u.id, email: u.email || '', phone: u.phone || '', plan: u.plan || 'free', exp: Date.now() + 30 * 864e5 });
   return h + '.' + p + '.' + crypto.createHmac('sha256', SECRET).update(h + '.' + p).digest('base64url'); };
@@ -23,7 +23,7 @@ const handler = async (req, res) => {
   if (req.method === 'OPTIONS') return send(res, 200, {}); if (pathname === '/privacy' || pathname === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<h1>Khafagy Tools Privacy Policy</h1><p>Khafagy Tools uses Google sign-in and phone verification only to create and secure your plugin account and manage your subscription plan. We store your email address or phone number, your name if provided by Google, and your plan status. We do not sell your personal data.</p><p>Contact: khafagystudio@gmail.com</p>'); }
   if (pathname === '/auth/google') {
     const q = new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: BASE2 + '/auth/google/callback',
-      response_type: 'code', scope: 'openid email profile' });
+      response_type: 'code', scope: 'openid email profile', state: url.searchParams.get('state') || '' });
     res.writeHead(302, { location: 'https://accounts.google.com/o/oauth2/v2/auth?' + q }); return res.end();
   }
   if (pathname === '/auth/google/callback') {
@@ -36,9 +36,9 @@ const handler = async (req, res) => {
     const id = 'g:' + info.sub;
     users[id] = users[id] || { id, email: info.email, name: info.name, plan: 'free' }; save();
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    return res.end('<h2>تم تسجيل الدخول ✓</h2><p>انسخ الكود ده والصقه في البلاجن:</p><textarea style="width:90%;height:90px">' + sign(users[id]) + '</textarea>');
+    const st = url.searchParams.get('state'); if (st) pending[st] = { token: sign(users[id]), plan: users[id].plan, email: info.email || '', name: info.name || '', exp: Date.now() + 5 * 6e4 }; return res.end('<meta charset="utf-8"><body style="font-family:sans-serif;text-align:center;padding:60px"><h2>تم تسجيل الدخول ✓</h2><p>ارجع للبلاجن، هتلاقي نفسك داخل تلقائيًا. تقدر تقفل الصفحة دي.</p></body>');
   }
-  if (pathname === '/auth/phone' && req.method === 'POST') {
+  if (pathname === '/auth/poll') { const p = pending[url.searchParams.get('code')]; if (!p || p.exp < Date.now()) return send(res, 200, { ok: false, waiting: true }); delete pending[url.searchParams.get('code')]; return send(res, 200, { ok: true, token: p.token, plan: p.plan, email: p.email, name: p.name }); } if (pathname === '/auth/phone' && req.method === 'POST') {
     const { phone } = await body(req);
     const code = String(Math.floor(100000 + Math.random() * 900000));
     otps[phone] = { code, exp: Date.now() + 5 * 6e4 };
