@@ -20,7 +20,7 @@ const body = req => new Promise(r => { let d = ''; req.on('data', c => d += c); 
 
 const handler = async (req, res) => {
   const BASE2 = process.env.BASE_URL || ('https://' + (req.headers['x-forwarded-host'] || req.headers.host));  const url = new URL(req.url, BASE2); const pathname = url.searchParams.get('path') || url.pathname;
-  if (req.method === 'OPTIONS') return send(res, 200, {});
+  if (req.method === 'OPTIONS') return send(res, 200, {}); if (pathname === '/privacy' || pathname === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<h1>Khafagy Tools Privacy Policy</h1><p>Khafagy Tools uses Google sign-in and phone verification only to create and secure your plugin account and manage your subscription plan. We store your email address or phone number, your name if provided by Google, and your plan status. We do not sell your personal data.</p><p>Contact: khafagystudio@gmail.com</p>'); }
   if (pathname === '/auth/google') {
     const q = new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: BASE2 + '/auth/google/callback',
       response_type: 'code', scope: 'openid email profile' });
