@@ -19,14 +19,14 @@ const send = (res, code, obj) => { res.writeHead(code, { 'content-type': 'applic
 const body = req => new Promise(r => { let d = ''; req.on('data', c => d += c); req.on('end', () => { try { r(JSON.parse(d || '{}')); } catch (e) { r({}); } }); });
 
 const handler = async (req, res) => {
-  const BASE2 = process.env.BASE_URL || ('https://' + (req.headers['x-forwarded-host'] || req.headers.host));  const url = new URL(req.url, BASE2);
+  const BASE2 = process.env.BASE_URL || ('https://' + (req.headers['x-forwarded-host'] || req.headers.host));  const url = new URL(req.url, BASE2); const pathname = url.searchParams.get('path') || url.pathname;
   if (req.method === 'OPTIONS') return send(res, 200, {});
-  if (url.pathname === '/auth/google') {
+  if (pathname === '/auth/google') {
     const q = new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: BASE2 + '/auth/google/callback',
       response_type: 'code', scope: 'openid email profile' });
     res.writeHead(302, { location: 'https://accounts.google.com/o/oauth2/v2/auth?' + q }); return res.end();
   }
-  if (url.pathname === '/auth/google/callback') {
+  if (pathname === '/auth/google/callback') {
     const tok = await (await fetch('https://oauth2.googleapis.com/token', { method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ code: url.searchParams.get('code'), client_id: process.env.GOOGLE_CLIENT_ID,
@@ -38,7 +38,7 @@ const handler = async (req, res) => {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     return res.end('<h2>تم تسجيل الدخول ✓</h2><p>انسخ الكود ده والصقه في البلاجن:</p><textarea style="width:90%;height:90px">' + sign(users[id]) + '</textarea>');
   }
-  if (url.pathname === '/auth/phone' && req.method === 'POST') {
+  if (pathname === '/auth/phone' && req.method === 'POST') {
     const { phone } = await body(req);
     const code = String(Math.floor(100000 + Math.random() * 900000));
     otps[phone] = { code, exp: Date.now() + 5 * 6e4 };
@@ -52,7 +52,7 @@ const handler = async (req, res) => {
     console.log('OTP for', phone, code);
     return send(res, 200, { ok: true, dev: 'SMS not configured, code printed in server log' });
   }
-  if (url.pathname === '/auth/phone/verify' && req.method === 'POST') {
+  if (pathname === '/auth/phone/verify' && req.method === 'POST') {
     const { phone, code } = await body(req);
     const o = otps[phone];
     if (!o || o.code !== String(code) || o.exp < Date.now()) return send(res, 401, { ok: false, error: 'الكود غلط أو انتهى' });
@@ -61,7 +61,7 @@ const handler = async (req, res) => {
     users[id] = users[id] || { id, phone, plan: 'free' }; save();
     return send(res, 200, { ok: true, token: sign(users[id]), plan: users[id].plan });
   }
-  if (url.pathname === '/me') {
+  if (pathname === '/me') {
     const d = verify((req.headers.authorization || '').replace('Bearer ', ''));
     if (!d) return send(res, 401, { ok: false });
     const u = users[d.sub] || {};
