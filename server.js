@@ -1,0 +1,71 @@
+// Khafagy Tools auth server: Google login + phone OTP + subscription flag.
+// Env: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, BASE_URL, JWT_SECRET,
+//      TWILIO_SID, TWILIO_TOKEN, TWILIO_FROM (optional, for real SMS)
+const http = require('http'), crypto = require('crypto'), fs = require('fs');
+const PORT = process.env.PORT || 8787;
+const BASE = process.env.BASE_URL || ('http://localhost:' + PORT);
+const SECRET = process.env.JWT_SECRET || 'change-me';
+let users = {};
+try { users = JSON.parse(fs.readFileSync(__dirname + '/users.json', 'utf8')); } catch (e) {}
+const save = () => fs.writeFileSync(__dirname + '/users.json', JSON.stringify(users, null, 2));
+const otps = {};
+const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+const sign = u => { const h = b64({ alg: 'HS256' }), p = b64({ sub: u.id, email: u.email || '', phone: u.phone || '', plan: u.plan || 'free', exp: Date.now() + 30 * 864e5 });
+  return h + '.' + p + '.' + crypto.createHmac('sha256', SECRET).update(h + '.' + p).digest('base64url'); };
+const verify = t => { try { const [h, p, s] = t.split('.');
+  if (crypto.createHmac('sha256', SECRET).update(h + '.' + p).digest('base64url') !== s) return null;
+  const d = JSON.parse(Buffer.from(p, 'base64url')); return d.exp > Date.now() ? d : null; } catch (e) { return null; } };
+const send = (res, code, obj) => { res.writeHead(code, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type,authorization' }); res.end(JSON.stringify(obj)); };
+const body = req => new Promise(r => { let d = ''; req.on('data', c => d += c); req.on('end', () => { try { r(JSON.parse(d || '{}')); } catch (e) { r({}); } }); });
+
+http.createServer(async (req, res) => {
+  const url = new URL(req.url, BASE);
+  if (req.method === 'OPTIONS') return send(res, 200, {});
+  if (url.pathname === '/auth/google') {
+    const q = new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: BASE + '/auth/google/callback',
+      response_type: 'code', scope: 'openid email profile' });
+    res.writeHead(302, { location: 'https://accounts.google.com/o/oauth2/v2/auth?' + q }); return res.end();
+  }
+  if (url.pathname === '/auth/google/callback') {
+    const tok = await (await fetch('https://oauth2.googleapis.com/token', { method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ code: url.searchParams.get('code'), client_id: process.env.GOOGLE_CLIENT_ID,
+        client_secret: process.env.GOOGLE_CLIENT_SECRET, redirect_uri: BASE + '/auth/google/callback', grant_type: 'authorization_code' }) })).json();
+    const info = await (await fetch('https://openidconnect.googleapis.com/v1/userinfo',
+      { headers: { authorization: 'Bearer ' + tok.access_token } })).json();
+    const id = 'g:' + info.sub;
+    users[id] = users[id] || { id, email: info.email, name: info.name, plan: 'free' }; save();
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    return res.end('<h2>تم تسجيل الدخول ✓</h2><p>انسخ الكود ده والصقه في البلاجن:</p><textarea style="width:90%;height:90px">' + sign(users[id]) + '</textarea>');
+  }
+  if (url.pathname === '/auth/phone' && req.method === 'POST') {
+    const { phone } = await body(req);
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    otps[phone] = { code, exp: Date.now() + 5 * 6e4 };
+    if (process.env.TWILIO_SID) {
+      await fetch('https://api.twilio.com/2010-04-01/Accounts/' + process.env.TWILIO_SID + '/Messages.json', { method: 'POST',
+        headers: { authorization: 'Basic ' + Buffer.from(process.env.TWILIO_SID + ':' + process.env.TWILIO_TOKEN).toString('base64'),
+          'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ To: phone, From: process.env.TWILIO_FROM, Body: 'Khafagy Tools code: ' + code }) });
+      return send(res, 200, { ok: true });
+    }
+    console.log('OTP for', phone, code);
+    return send(res, 200, { ok: true, dev: 'SMS not configured, code printed in server log' });
+  }
+  if (url.pathname === '/auth/phone/verify' && req.method === 'POST') {
+    const { phone, code } = await body(req);
+    const o = otps[phone];
+    if (!o || o.code !== String(code) || o.exp < Date.now()) return send(res, 401, { ok: false, error: 'الكود غلط أو انتهى' });
+    delete otps[phone];
+    const id = 'p:' + phone;
+    users[id] = users[id] || { id, phone, plan: 'free' }; save();
+    return send(res, 200, { ok: true, token: sign(users[id]), plan: users[id].plan });
+  }
+  if (url.pathname === '/me') {
+    const d = verify((req.headers.authorization || '').replace('Bearer ', ''));
+    if (!d) return send(res, 401, { ok: false });
+    const u = users[d.sub] || {};
+    return send(res, 200, { ok: true, email: u.email || '', phone: u.phone || '', name: u.name || '', plan: u.plan || 'free' });
+  }
+  send(res, 404, { ok: false });
+}).listen(PORT, () => console.log('Khafagy auth on', BASE));
