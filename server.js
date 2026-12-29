@@ -18,11 +18,11 @@ const verify = t => { try { const [h, p, s] = t.split('.');
 const send = (res, code, obj) => { res.writeHead(code, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type,authorization' }); res.end(JSON.stringify(obj)); };
 const body = req => new Promise(r => { let d = ''; req.on('data', c => d += c); req.on('end', () => { try { r(JSON.parse(d || '{}')); } catch (e) { r({}); } }); });
 
-http.createServer(async (req, res) => {
-  const url = new URL(req.url, BASE);
+const handler = async (req, res) => {
+  const BASE2 = process.env.BASE_URL || ('https://' + (req.headers['x-forwarded-host'] || req.headers.host));  const url = new URL(req.url, BASE2);
   if (req.method === 'OPTIONS') return send(res, 200, {});
   if (url.pathname === '/auth/google') {
-    const q = new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: BASE + '/auth/google/callback',
+    const q = new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: BASE2 + '/auth/google/callback',
       response_type: 'code', scope: 'openid email profile' });
     res.writeHead(302, { location: 'https://accounts.google.com/o/oauth2/v2/auth?' + q }); return res.end();
   }
@@ -30,7 +30,7 @@ http.createServer(async (req, res) => {
     const tok = await (await fetch('https://oauth2.googleapis.com/token', { method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ code: url.searchParams.get('code'), client_id: process.env.GOOGLE_CLIENT_ID,
-        client_secret: process.env.GOOGLE_CLIENT_SECRET, redirect_uri: BASE + '/auth/google/callback', grant_type: 'authorization_code' }) })).json();
+        client_secret: process.env.GOOGLE_CLIENT_SECRET, redirect_uri: BASE2 + '/auth/google/callback', grant_type: 'authorization_code' }) })).json();
     const info = await (await fetch('https://openidconnect.googleapis.com/v1/userinfo',
       { headers: { authorization: 'Bearer ' + tok.access_token } })).json();
     const id = 'g:' + info.sub;
@@ -68,4 +68,4 @@ http.createServer(async (req, res) => {
     return send(res, 200, { ok: true, email: u.email || '', phone: u.phone || '', name: u.name || '', plan: u.plan || 'free' });
   }
   send(res, 404, { ok: false });
-}).listen(PORT, () => console.log('Khafagy auth on', BASE));
+}; if (require.main === module) http.createServer(handler).listen(PORT, () => console.log('Khafagy auth on', BASE)); module.exports = handler;
