@@ -61,7 +61,7 @@ const handler = async (req, res) => {
     users[id] = users[id] || { id, phone, plan: 'free' }; save();
     return send(res, 200, { ok: true, token: sign(users[id]), plan: users[id].plan });
   }
-  if (pathname === '/me') {
+  if ((pathname === '/auth/signup' || pathname === '/auth/login') && req.method === 'POST') { const { email, password } = await body(req); if (!email || !password || String(password).length < 6) return send(res, 400, { ok: false, error: 'Email and a 6+ character password are required' }); const id = 'e:' + String(email).toLowerCase(); const hash = crypto.scryptSync(String(password), 'khafagy:' + id, 32).toString('hex'); if (pathname === '/auth/signup') { if (users[id]) return send(res, 409, { ok: false, error: 'Account already exists, sign in' }); users[id] = { id, email, name: '', plan: 'free', pass: hash }; save(); } else if (!users[id] || users[id].pass !== hash) return send(res, 401, { ok: false, error: 'Wrong email or password' }); return send(res, 200, { ok: true, token: sign(users[id]), plan: users[id].plan, email, name: users[id].name || '' }); } if (pathname === '/me') {
     const d = verify((req.headers.authorization || '').replace('Bearer ', ''));
     if (!d) return send(res, 401, { ok: false });
     const u = users[d.sub] || {};
