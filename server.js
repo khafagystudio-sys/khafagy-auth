@@ -7,7 +7,7 @@ const BASE = process.env.BASE_URL || ('http://localhost:' + PORT);
 const SECRET = process.env.JWT_SECRET || 'change-me';
 let users = {};
 try { users = JSON.parse(fs.readFileSync(__dirname + '/users.json', 'utf8')); } catch (e) {}
-const save = () => fs.writeFileSync(__dirname + '/users.json', JSON.stringify(users, null, 2));
+const save = () => { try { fs.writeFileSync('/tmp/users.json', JSON.stringify(users, null, 2)); } catch (e) {} };
 const otps = {};
 const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
 const sign = u => { const h = b64({ alg: 'HS256' }), p = b64({ sub: u.id, email: u.email || '', phone: u.phone || '', plan: u.plan || 'free', exp: Date.now() + 30 * 864e5 });
